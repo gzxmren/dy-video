@@ -52,8 +52,8 @@ foreach ($f in $files) {
     $tree += @{ path = $rel; mode = "100644"; type = "blob"; sha = $b.sha }
 }
 
-# 与远程上一提交对比，无变化则跳过
-$parentTree = Invoke-RestMethod -Uri "$base/git/trees/$baseTree" -Headers $H -TimeoutSec 30
+# 与远程上一提交对比，无变化则跳过（recursive=1 必须加，否则只对比到顶层目录）
+$parentTree = Invoke-RestMethod -Uri "$base/git/trees/$baseTree`?recursive=1" -Headers $H -TimeoutSec 30
 $parentMap = @{}
 $parentTree.tree | Where-Object { $_.type -eq "blob" } | ForEach-Object { $parentMap[$_.path] = $_.sha }
 $newMap = @{}
