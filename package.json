@@ -1,0 +1,14 @@
+{
+  "name": "dy-video-downloader",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "抖音/公众号视频提取器 - 本地开发服务器 + Cloudflare Pages 部署",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "npx wrangler pages dev public"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

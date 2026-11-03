@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>视频提取器 · 抖音/公众号视频下载</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: linear-gradient(160deg, #0f172a 0%, #1e293b 55%, #172554 100%);
+    color: #e2e8f0;
+    min-height: 100%;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 0 16px 48px;
+  }
+  .wrap { width: 100%; max-width: 640px; }
+
+  header { text-align: center; padding: 40px 0 8px; }
+  header .logo { font-size: 40px; line-height: 1; }
+  header h1 { font-size: 24px; font-weight: 700; margin-top: 12px; letter-spacing: 1px; }
+  header p { font-size: 13px; color: #94a3b8; margin-top: 8px; }
+
+  .card {
+    background: rgba(30, 41, 59, .72);
+    border: 1px solid rgba(148, 163, 184, .18);
+    border-radius: 16px;
+    padding: 20px;
+    margin-top: 20px;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 8px 32px rgba(0,0,0,.35);
+  }
+  textarea {
+    width: 100%; height: 96px;
+    background: #0f172a;
+    border: 1px solid rgba(148,163,184,.25);
+    border-radius: 10px;
+    color: #f1f5f9;
+    font-size: 14px;
+    padding: 12px;
+    resize: none;
+    outline: none;
+    line-height: 1.6;
+  }
+  textarea:focus { border-color: #38bdf8; }
+  textarea::placeholder { color: #475569; }
+
+  .btn-row { display: flex; gap: 12px; margin-top: 14px; }
+  button {
+    flex: 1;
+    border: none;
+    border-radius: 10px;
+    font-size: 16px;
+    font-weight: 600;
+    padding: 13px 0;
+    cursor: pointer;
+    transition: opacity .15s, transform .1s;
+  }
+  button:active { transform: scale(.98); }
+  .btn-main {
+    background: linear-gradient(135deg, #38bdf8, #6366f1);
+    color: #fff;
+  }
+  .btn-main:disabled { opacity: .55; cursor: wait; }
+  .btn-clear {
+    flex: 0 0 88px;
+    background: rgba(148,163,184,.15);
+    color: #cbd5e1;
+  }
+
+  .status { margin-top: 14px; font-size: 13px; min-height: 18px; text-align: center; }
+  .status.err { color: #f87171; }
+  .status.ok { color: #4ade80; }
+  .status.busy { color: #fbbf24; }
+
+  .tip {
+    margin-top: 18px;
+    font-size: 12px;
+    color: #64748b;
+    line-height: 1.9;
+    padding: 0 4px;
+  }
+  .tip b { color: #94a3b8; }
+
+  /* 结果区 */
+  #result { display: none; margin-top: 20px; }
+  .res-card {
+    background: rgba(30,41,59,.72);
+    border: 1px solid rgba(148,163,184,.18);
+    border-radius: 16px;
+    overflow: hidden;
+    margin-bottom: 16px;
+  }
+  .res-video video, .res-cover img {
+    width: 100%; display: block; max-height: 70vh; object-fit: contain; background: #000;
+  }
+  .res-body { padding: 16px; }
+  .res-title { font-size: 15px; font-weight: 600; line-height: 1.55; word-break: break-all; }
+  .res-meta { font-size: 12px; color: #64748b; margin-top: 6px; }
+  .res-actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .dl-btn {
+    flex: 1; min-width: 140px;
+    display: block; text-align: center; text-decoration: none;
+    background: linear-gradient(135deg, #f97316, #ef4444);
+    color: #fff; font-size: 15px; font-weight: 600;
+    padding: 12px 0; border-radius: 10px;
+  }
+  .dl-btn.ghost {
+    background: rgba(148,163,184,.15); color: #cbd5e1; font-weight: 500;
+  }
+  .imgs-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
+  .imgs-grid img { width: 100%; border-radius: 8px; display: block; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="logo">🎬</div>
+      <h1>视频提取器</h1>
+      <p>粘贴分享链接，解析无水印原片</p>
+    </header>
+
+    <div class="card">
+      <textarea id="input" placeholder="把 App 里「分享 → 复制链接」得到的整段文字粘贴到这里，例如：
+7.50 复制打开抖音，看看... https://v.douyin.com/xxxx/
+或视频号分享链接 https://weixin.qq.com/sph/xxxx"></textarea>
+      <div class="btn-row">
+        <button class="btn-main" id="goBtn" onclick="doParse()">开始解析</button>
+        <button class="btn-clear" onclick="clearAll()">清空</button>
+      </div>
+      <div class="status" id="status"></div>
+    </div>
+
+    <div class="card" id="sphCard" style="display:none">
+      <div style="font-size:14px;font-weight:600;margin-bottom:6px">关于微信视频号</div>
+      <div style="font-size:12px;color:#94a3b8;line-height:1.9">
+        视频号的下载地址只在微信客户端播放时临时生成（几分钟内有效），纯网页拿不到，这是平台设计而非技术限制。
+        本站支持的是抖音和公众号文章视频；视频号内容建议用设备自带的录屏功能保存（手机控制中心/Win+G，零安装）。
+        如果你有第三方工具抓到的 <b>finder.video.qq.com</b> 直链，可以直接粘到上面输入框，本站帮你下载。
+      </div>
+    </div>
+
+    <div id="result"></div>
+
+    <div class="tip">
+      <b>支持：</b>抖音视频 / 图集（无水印）、微信公众号文章里本地上传的视频<br>
+      <b>视频号：</b>纯网页无法解析（直链只在微信客户端播放时临时生成），粘贴分享链接会看到说明；有第三方工具抓到的 finder.video.qq.com 直链可直接粘进来下载<br>
+      <b>不支持：</b>公众号文章里内嵌的视频号卡片、私密/已删除作品<br>
+      <b>说明：</b>解析失败可能是平台调整了接口。请尊重版权，仅下载自己发布或已获授权的内容。
+    </div>
+  </div>
+
+<script>
+var API = "";
+
+function setStatus(msg, cls) {
+  var el = document.getElementById("status");
+  el.textContent = msg || "";
+  el.className = "status " + (cls || "");
+}
+
+function clearAll() {
+  document.getElementById("input").value = "";
+  document.getElementById("result").style.display = "none";
+  document.getElementById("sphCard").style.display = "none";
+  setStatus("");
+}
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function downloadUrl(u, filename) {
+  return API + "/api/download?u=" + encodeURIComponent(u) +
+    (filename ? "&filename=" + encodeURIComponent(filename) : "");
+}
+
+function isSphLink(s) { return /weixin\.qq\.com\/sph\/|channels\.weixin\.qq\.com/i.test(s); }
+function isFinderDirect(s) { return /finder(mp)?\.video\.qq\.com/i.test(s); }
+
+function showSphCard() {
+  document.getElementById("sphCard").style.display = "block";
+}
+
+function doParse() {
+  var raw = document.getElementById("input").value.trim();
+  if (!raw) { setStatus("请先粘贴分享链接", "err"); return; }
+  var btn = document.getElementById("goBtn");
+
+  // 视频号分享链接：不做解析，直接给说明（纯网页拿不到直链）
+  if (isSphLink(raw)) {
+    setStatus("", "");
+    showSphCard();
+    document.getElementById("result").style.display = "none";
+    return;
+  }
+
+  // 视频号 CDN 直链（第三方工具抓到）：跳过解析直接给下载
+  if (isFinderDirect(raw)) {
+    setStatus("识别为视频号直链", "ok");
+    render({ platform: "sph", type: "video", title: "视频号视频（直链）", author: "", cover: "",
+      medias: [{ kind: "video", urls: [raw.match(/https?:\/\/[^\s，,，。]+/)[0]] }] });
+    return;
+  }
+
+  btn.disabled = true;
+  setStatus("正在解析，请稍候…", "busy");
+  document.getElementById("result").style.display = "none";
+
+  fetch(API + "/api/parse?url=" + encodeURIComponent(raw))
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      btn.disabled = false;
+      if (data.error) {
+        var extra = "";
+        if (data.diagnosis && data.diagnosis.mode && data.diagnosis.mode !== "ok") {
+          extra = "（服务端自检：" + data.diagnosis.mode + "）";
+        }
+        setStatus(data.error + extra, "err");
+        if (/视频号/.test(data.error)) showSphCard();
+        return;
+      }
+      setStatus("解析成功", "ok");
+      render(data);
+    })
+    .catch(function (e) {
+      btn.disabled = false;
+      setStatus("网络错误：" + e.message, "err");
+    });
+}
+
+function render(data) {
+  var box = document.getElementById("result");
+  var html = "";
+  var safeTitle = esc(data.title || "视频");
+  var dlName = (data.title || "video").replace(/\s+/g, "_").slice(0, 60);
+
+  if (data.type === "images") {
+    var imgs = "";
+    data.medias.forEach(function (m, i) {
+      if (m.urls && m.urls.length) {
+        imgs += '<img loading="lazy" src="' + esc(m.urls[m.urls.length - 1]) + '" alt="图' + (i + 1) + '">';
+      }
+    });
+    html += '<div class="res-card">' +
+      '<div class="imgs-grid">' + imgs + '</div>' +
+      '<div class="res-body">' +
+      '<div class="res-title">' + safeTitle + '</div>' +
+      '<div class="res-meta">图集 · 共 ' + data.medias.length + ' 张（长按图片可保存）</div>' +
+      '</div></div>';
+    // 图集逐张提供下载链接
+    var links = "";
+    data.medias.forEach(function (m, i) {
+      if (m.urls && m.urls.length) {
+        var u = m.urls[m.urls.length - 1];
+        links += '<a class="dl-btn ghost" target="_blank" href="' +
+          downloadUrl(u, dlName + "_图" + (i + 1) + ".jpg") + '">图片 ' + (i + 1) + '</a>';
+      }
+    });
+    html += '<div class="res-actions">' + links + '</div>';
+  } else {
+    var m0 = data.medias[0] || {};
+    var play = m0.urls && m0.urls[0];
+    var cover = data.cover || "";
+    var mediaHtml = "";
+    if (play) {
+      mediaHtml = '<div class="res-video"><video controls preload="metadata" playsinline poster="' +
+        esc(cover) + '" src="' + downloadUrl(play) + '"></video></div>';
+    } else if (cover) {
+      mediaHtml = '<div class="res-cover"><img src="' + esc(cover) + '"></div>';
+    }
+    html += '<div class="res-card">' + mediaHtml +
+      '<div class="res-body">' +
+      '<div class="res-title">' + safeTitle + '</div>' +
+      '<div class="res-meta">' + esc(data.author || "") + ' · ' +
+      (data.platform === "douyin" ? "抖音" : "微信公众号") +
+      (data.medias.length > 1 ? " · 共 " + data.medias.length + " 个视频" : "") +
+      '</div>' +
+      '<div class="res-actions">';
+    data.medias.forEach(function (m, i) {
+      if (m.urls && m.urls[0]) {
+        var name = dlName + (data.medias.length > 1 ? "_" + (i + 1) : "") + ".mp4";
+        html += '<a class="dl-btn" target="_blank" href="' +
+          downloadUrl(m.urls[0], name) + '">下载视频' +
+          (data.medias.length > 1 ? " " + (i + 1) : "") + '</a>';
+      }
+    });
+    if (play) {
+      html += '<a class="dl-btn ghost" target="_blank" href="' + downloadUrl(play) + '">在线播放</a>';
+    }
+    html += '</div></div></div>';
+  }
+
+  box.innerHTML = html;
+  box.style.display = "block";
+}
+</script>
+</body>
+</html>
