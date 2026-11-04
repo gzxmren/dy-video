@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { detectAndParse, verifyTargetUrl, proxyHeaders } from "./parse-core.mjs";
-import { runCanary } from "./douyin-health.mjs";
+import { runAllCanaries } from "./health.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 8787;
@@ -129,7 +129,7 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === "/api/health") {
     try {
-      const report = await runCanary();
+      const report = await runAllCanaries();
       sendJson(res, report.status === "down" ? 503 : 200, report);
     } catch (e) {
       sendJson(res, 503, { status: "down", mode: "upstream_unreachable", detail: e.message });

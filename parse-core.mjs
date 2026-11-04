@@ -219,7 +219,13 @@ export async function parseWeChatArticle(rawUrl) {
   }
 
   const resp = await fetch(urlStr, { headers: { "User-Agent": UA_DESKTOP } });
+  if (resp.status !== 200) {
+    throw new Error(`公众号文章获取失败：HTTP ${resp.status}（可能被限流或风控）`);
+  }
   const html = await resp.text();
+  if (/环境异常|操作频繁|访问过于频繁/.test(html)) {
+    throw new Error("微信拒绝了本次请求（环境异常/频率限制），请稍后重试");
+  }
 
   const titleMatch =
     html.match(/<meta property="og:title" content="([^"]*)"/) ||
@@ -249,24 +255,53 @@ export async function parseWeChatArticle(rawUrl) {
   }
 
   const medias = [];
-  for (const vid of vidSet) {
-    // 用视频播放器模板页换真实 mpvideo 地址
-    const playerUrl = `https://mp.weixin.qq.com/mp/readtemplate?t=pages/video_player_tmpl&auto=0&vid=${vid}`;
-    try {
-      const pResp = await fetch(playerUrl, { headers: { "User-Agent": UA_DESKTOP } });
-      const pHtml = await pResp.text();
-      const srcMatch =
-        pHtml.match(/src=["']([^"']*mpvideo[^"']*)["']/) ||
-        pHtml.match(/url\s*=\s*["']([^"']*\.mp4[^"']*)["']/);
-      if (srcMatch) {
-        const src = srcMatch[1]
-          .replace(/&amp;/g, "&")
-          .replace(/&#x26;/g, "&")
-          .replace(/^\/\//, "https://");
-        medias.push({ kind: "video", urls: [src], vid });
+
+  // 优先：新版文章页直接内嵌带签名的 mpvideo 直链（2026-11-05 实测，
+  // 旧 video_player_tmpl 模板页已改为 JS 壳 + 微信客户端 JSBridge，纯网页拿不到了）
+  {
+    const blockRe =
+      /format_id:\s*'(\d+)'[^}]*?width:\s*'(\d+)'[^}]*?height:\s*'(\d+)'[^}]*?url:\s*'([^']+)'/g;
+    const formats = [];
+    for (const m of html.matchAll(blockRe)) {
+      if (!/mpvideo\.qpic\.cn/.test(m[4])) continue;
+      const url = m[4]
+        .replace(/\\x26amp;/g, "&")
+        .replace(/\\x26/g, "&")
+        .replace(/&amp;/g, "&")
+        .replace(/^http:\/\//, "https://");
+      formats.push({ width: +m[2], url });
+    }
+    formats.sort((a, b) => b.width - a.width);
+    // 按视频去重（.fNNNNN.mp4 前的文件名是同一视频），已按宽度降序，首个即最高清
+    const seen = new Set();
+    for (const f of formats) {
+      const key = f.url.split("?")[0].replace(/\.f\d+\.mp4$/, "");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      medias.push({ kind: "video", urls: [f.url] });
+    }
+  }
+
+  // 兜底：旧版用视频播放器模板页换真实 mpvideo 地址
+  if (medias.length === 0) {
+    for (const vid of vidSet) {
+      const playerUrl = `https://mp.weixin.qq.com/mp/readtemplate?t=pages/video_player_tmpl&auto=0&vid=${vid}`;
+      try {
+        const pResp = await fetch(playerUrl, { headers: { "User-Agent": UA_DESKTOP } });
+        const pHtml = await pResp.text();
+        const srcMatch =
+          pHtml.match(/src=["']([^"']*mpvideo[^"']*)["']/) ||
+          pHtml.match(/url\s*=\s*["']([^"']*\.mp4[^"']*)["']/);
+        if (srcMatch) {
+          const src = srcMatch[1]
+            .replace(/&amp;/g, "&")
+            .replace(/&#x26;/g, "&")
+            .replace(/^\/\//, "https://");
+          medias.push({ kind: "video", urls: [src], vid });
+        }
+      } catch {
+        // 单个视频失败不阻断整体
       }
-    } catch {
-      // 单个视频失败不阻断整体
     }
   }
   if (medias.length === 0) {

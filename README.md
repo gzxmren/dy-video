@@ -61,17 +61,24 @@ node server.mjs
 GET /api/health
 ```
 
-抖音接口是非官方承诺接口，随时可能调整。参照 x-video 的金丝雀模式（douyin-health.mjs）：
-用一条固定的公开视频做端到端探测，失败自动归因：
+并行探测**抖音**（douyin-health.mjs）和**微信公众号**（wechat-health.mjs）两条解析链路，
+总体 status 取最差者（任一 down → down，返回 503）。
+
+两条链路都是非官方承诺接口，随时可能调整，用固定探针做端到端探测，失败自动归因：
 
 | mode | 含义 | 应对 |
 |---|---|---|
 | `ok` | 正常 | — |
-| `canary_invalid` | 金丝雀视频本身没了（degraded，HTTP 200） | 换金丝雀，接口没坏 |
-| `canary_config` | 金丝雀 ID 配置非法 | 检查 CANARY_DOUYIN_ID |
-| `upstream_unreachable` | 连不上抖音/CDN | 检查部署区域出口/网络 |
-| `upstream_auth_or_rate` | HTTP 403/429/5xx 或 ttwid 注册失败 | 被限流或风控，降频、加缓存、换出口 |
-| `schema_changed` | HTTP 200 但解析不出媒体 | 抖音改了返回结构，需修 parse-core.mjs |
+| `canary_invalid` | 金丝雀探针本身没了（degraded，HTTP 200） | 换金丝雀，接口没坏 |
+| `canary_config` | 金丝雀配置非法 | 检查 CANARY_DOUYIN_ID / CANARY_WECHAT_URL |
+| `upstream_unreachable` | 连不上平台/CDN | 检查部署区域出口/网络 |
+| `upstream_auth_or_rate` | HTTP 403/429/5xx / ttwid 失败 / 微信"环境异常"页 | 被限流或风控，降频、加缓存、换出口 |
+| `schema_changed` | HTTP 200 但解析不出媒体 | 平台改了页面结构，需修 parse-core.mjs |
+
+微信链路背景（2026-11-05 实测）：video_player_tmpl 模板页已改为 JS 壳 + 微信客户端
+JSBridge，纯网页拿不到播放地址；现方案从文章页源码直接提取内嵌的带签名 mpvideo 直链
+（`video_page_info.mp_video_trans_info`，多清晰度取最高，`\x26amp;` 转义需还原）。
+该结构是文章渲染自身数据，预计比模板页稳定，但签名有时效（数小时），解析后需尽快下载。
 
 健康状态映射 HTTP：ok/degraded → 200，down → 503。上线后用 UptimeRobot 之类的
 免费监控每 5~15 分钟打一次 `/api/health`，503 即告警；`mode` 字段直接告诉你排查方向。
@@ -79,8 +86,10 @@ GET /api/health
 另外 `/api/parse` 对抖音解析失败会自动附带一次金丝雀诊断（`diagnosis` 字段），
 前端错误提示会带上自检结论——运行时就能区分"这条视频的问题"还是"接口坏了"。
 
-单测：`node test-health.js`（mock parseDouyin，覆盖全部分支 + 金丝雀 ID 配置校验，不依赖网络）。
-金丝雀视频可用环境变量 `CANARY_DOUYIN_ID` 覆盖（Pages 项目设置 → Environment variables）。
+单测：`node test-health.js`（抖音）与 `node test-wx-health.mjs`（微信），
+mock 注入覆盖全部分支 + 配置校验，不依赖网络。
+金丝雀可用环境变量覆盖（Pages 项目设置 → Environment variables）：
+`CANARY_DOUYIN_ID`（公开视频作品 ID）、`CANARY_WECHAT_URL`（含本地上传视频的公众号文章链接）。
 
 ## API
 
